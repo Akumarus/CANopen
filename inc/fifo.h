@@ -27,6 +27,7 @@ typedef struct {
 fifo_state_t fifo_init(fifo_t *fifo, fifo_config_t config);
 fifo_state_t fifo_push(fifo_t *fifo, co_msg_t *msg);
 fifo_state_t fifo_pop(fifo_t *fifo, co_msg_t *msg);
+fifo_state_t fifo_peek(fifo_t *fifo, co_msg_t *msg);
 uint16_t fifo_is_empty(fifo_t *fifo);
 uint16_t fifo_is_full(fifo_t *fifo);
 uint16_t fifo_get_lost(fifo_t *fifo);

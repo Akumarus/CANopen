@@ -26,6 +26,7 @@
 /* USER CODE BEGIN Includes */
 #include "co.h"
 #include "fifo.h"
+#include "heartbeat.h"
 #include "obj.h"
 #include "params.h"
 #include "pdo.h"
@@ -64,7 +65,8 @@ void SystemClock_Config(void);
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
 
-device_data_t device_data = {.error_register = 0xFFFF,
+device_data_t device_data = {.device_type = 0x00000000,
+                             .error_register = 0x00,
                              .node_id = 1,
                              .heartbeat_time = 1000,
                              .device_name = "MY_CANOPEN_DEVICE",
@@ -88,29 +90,37 @@ co_od_t object_dictionary[OBJECT_DICTIONARY_SIZE] = {
        pointer | Min | Max        |*/
     /* --------------------------------------------------------------------------------------------------------------------------
      */
-    {"Error register  ",
-     &device_data.error_register,
+    {"Device type     ",
+     &device_data.device_type,
      0x1000,
      0x00,
      OD_TYPE_UINT32,
      OD_RO,
      {0},
      {.u32 = 0xFFFFFFFF}},
-    {"Error history[0]",
-     &device_data.error_history[0],
+    {"Error register  ",
+     &device_data.error_register,
      0x1001,
      0x00,
-     OD_TYPE_INT8,
+     OD_TYPE_UINT8,
      OD_RO,
      {0},
-     {.i8 = 127}},
+     {.u8 = 0xFF}},
+    {"Error history[0]",
+     &device_data.error_history[0],
+     0x1003,
+     0x01,
+     OD_TYPE_UINT32,
+     OD_RO,
+     {0},
+     {.u32 = 0xFFFFFFFF}},
     {"Device Name     ", &device_data.device_name, 0x1008, 0x00, OD_TYPE_STRING, OD_RO, {0}, {0}},
     {"Heartbeat_time  ",
      &device_data.heartbeat_time,
-     0x1010,
+     0x1017,
      0x00,
      OD_TYPE_UINT32,
-     OD_RO,
+     OD_WR,
      {0},
      {.u32 = 0xFFFFFFFF}}};
 
@@ -119,29 +129,20 @@ co_obj_t canopen_server;
 #define NODE 2
 
 void HAL_CAN_RxFifo0MsgPendingCallback(CAN_HandleTypeDef *hcan) {
+    (void)hcan;
     co_handle_messages(&canopen_server, CAN_RX_FIFO0);
 }
 
 void HAL_CAN_RxFifo1MsgPendingCallback(CAN_HandleTypeDef *hcan) {
+    (void)hcan;
     co_handle_messages(&canopen_server, CAN_RX_FIFO1);
 }
 
-void canopen_sdo_callback(co_obj_t *canopen, co_msg_t *msg) {}
+void rpdo_callback(co_msg_t *msg) { (void)msg; }
 
-void rpdo_callback(co_msg_t *msg) { 
-    uint8_t lol;
-    lol++;
-}
+void tpdo_callback(co_msg_t *msg) { (void)msg; }
 
-void tpdo_callback(co_msg_t *msg) { 
-    uint8_t lol;
-    lol++;
-}
-
-void rsdo_callback(co_msg_t *msg) {
-    uint8_t lol;
-    lol++;
-}
+void rsdo_callback(co_msg_t *msg) { (void)msg; }
 
 void send_pdo(void){
     uint8_t data[] = {0x00, 0x00, 0x11, 0x11, 0x00, 0x00, 0x01, 0x23};
@@ -186,10 +187,12 @@ int main(void) {
     /** CANopen Server example------------------------------------ */
     co_init(&canopen_server, CANOPEN_SERVER, NODE, COB_ID_STD);
     co_config_node_id(&canopen_server, NODE);
-
+    co_config_heartbeat(&canopen_server, device_data.heartbeat_time);
+    
     co_subscribe_pdo(&canopen_server, RPDO1(NODE), rpdo_callback);
     co_subscribe_pdo(&canopen_server, TPDO1(NODE), tpdo_callback);
     co_subscribe_sdo(&canopen_server, RSDO1(NODE), rsdo_callback);
+    
     HAL_TIM_Base_Start_IT(&htim1);
     /* USER CODE END 2 */
 
@@ -198,6 +201,10 @@ int main(void) {
     while (1) {
         co_process_msg_rx(&canopen_server);
         co_process_msg_tx(&canopen_server);
+        co_process_time(&canopen_server);
+        if (canopen_server.heartbeat_interval_ms != device_data.heartbeat_time)
+            co_config_heartbeat(&canopen_server, device_data.heartbeat_time);
+        co_server_process_heartbeat(&canopen_server, HAL_GetTick());
         HAL_Delay(1);
         /* USER CODE END WHILE */
 

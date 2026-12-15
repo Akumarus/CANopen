@@ -53,8 +53,8 @@
  *   │ │ └─────────── CCS=001
  */
 
-#define RSDO1(node_id) (0x580 + ((node_id) & 0x7F))
-#define TSDO1(node_id) (0x600 + ((node_id) & 0x7F))
+#define RSDO1(node_id) (0x600 + ((node_id) & 0x7F))
+#define TSDO1(node_id) (0x580 + ((node_id) & 0x7F))
 
 typedef enum {
     /** Основные команды ----------------------------------------------*/

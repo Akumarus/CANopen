@@ -16,7 +16,10 @@ void port_can_init(void) {
     HAL_CAN_ActivateNotification(&hcan, it_mask);
 }
 
-void port_can_init_filter(co_filter_t *filter) {
+bool port_can_init_filter(co_filter_t *filter) {
+    if (filter == NULL)
+        return false;
+
     CAN_FilterTypeDef can_filter = {0};
     can_filter.FilterBank = filter->bank;
     can_filter.FilterMode = filter->mode;
@@ -28,17 +31,20 @@ void port_can_init_filter(co_filter_t *filter) {
     can_filter.FilterFIFOAssignment = filter->fifo;
     can_filter.FilterActivation = filter->active;
     can_filter.SlaveStartFilterBank = filter->end_bank;
-    HAL_CAN_ConfigFilter(&hcan, &can_filter);
+    return HAL_CAN_ConfigFilter(&hcan, &can_filter) == HAL_OK;
 }
-#include "string.h"
-void port_can_send(uint32_t id, uint32_t rtr, uint32_t ide, uint32_t dlс, uint8_t *data) {
+
+bool port_can_send(uint32_t id, uint32_t rtr, uint32_t ide, uint32_t dlc, uint8_t *data) {
+    if (data == NULL || dlc > 8U)
+        return false;
+
     CAN_TxHeaderTypeDef txHeader = {0};
     txHeader.StdId = id;
     txHeader.RTR = rtr;
     txHeader.IDE = ide;
-    txHeader.DLC = dlс;
+    txHeader.DLC = dlc;
     txHeader.TransmitGlobalTime = DISABLE; // TODO  Настроить режим
-    HAL_CAN_AddTxMessage(&hcan, &txHeader, data, &mailbox);
+    return HAL_CAN_AddTxMessage(&hcan, &txHeader, data, &mailbox) == HAL_OK;
 }
 
 uint32_t port_get_free_mailboxes(void) { return HAL_CAN_GetTxMailboxesFreeLevel(&hcan); }
@@ -58,3 +64,11 @@ bool port_can_receive_message(uint32_t *id, uint8_t *data, uint8_t *dlc, uint32_
 
     return true;
 }
+
+uint32_t port_enter_critical(void) {
+    uint32_t primask = __get_PRIMASK();
+    __disable_irq();
+    return primask;
+}
+
+void port_exit_critical(uint32_t state) { __set_PRIMASK(state); }

@@ -22,11 +22,13 @@ typedef struct {
 #pragma pack(pop)
 
 void port_can_init(void);
-void port_can_init_filter(co_filter_t *filter);
-void port_can_send(uint32_t id, uint32_t rtr, uint32_t ide, uint32_t dlс, uint8_t *data);
+bool port_can_init_filter(co_filter_t *filter);
+bool port_can_send(uint32_t id, uint32_t rtr, uint32_t ide, uint32_t dlc, uint8_t *data);
 bool port_can_receive_message(uint32_t *id, uint8_t *data, uint8_t *dlc, uint32_t fifo);
 uint32_t port_get_timestamp(void);
 uint32_t port_get_free_mailboxes(void);
+uint32_t port_enter_critical(void);
+void port_exit_critical(uint32_t state);
 extern uint32_t mailbox;
 
 #endif // PORT_H

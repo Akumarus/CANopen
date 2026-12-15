@@ -6,8 +6,12 @@ static uint8_t co_find_free_bank(co_bank_t *bank, uint16_t id, uint8_t fifo);
 co_res_t co_config_filter(co_bank_t *bank, uint32_t id, uint8_t fifo) {
     assert(bank != NULL);
     assert((fifo == 0) || (fifo == 1));
+    if (id > MAX_11BIT_ID)
+        return CANOPEN_ERROR;
 
-    uint8_t num = co_find_free_bank(bank, id, fifo);
+    uint8_t num = co_find_free_bank(bank, (uint16_t)id, fifo);
+    if (num >= MAX_BANK_COUNT)
+        return CANOPEN_ERROR;
 
     co_filter_t filter = {0};
     filter.bank = num;
@@ -20,37 +24,33 @@ co_res_t co_config_filter(co_bank_t *bank, uint32_t id, uint8_t fifo) {
     filter.fifo = fifo;
     filter.active = 1;
     filter.end_bank = MAX_BANK_COUNT;
-    port_can_init_filter(&filter);
+    if (!port_can_init_filter(&filter))
+        return CANOPEN_ERROR;
 
     return CANOPEN_OK;
 }
 
-// // void CANopen_config_filter_mask(CANopen *canopen, uint32_t id1,  uint32_t
-// mask, uint8_t fifo)
-// // {
-// //   CANopenFilterConfig filter;
-// //   filter.mode = COB_FILTERMODE_IDMASK;
-// //   filter.scale = COB_FILTERSCALE_16BIT;
-// //   filter.id_high = id1;
-// //   filter.id_low = 0;
-// //   filter.mask_high = mask;
-// //   filter.mask_low = 0;
-// //   filter.fifo = fifo;
-// //   filter.active = 1;  // TODO Не реализовано
-// //   filter.end_bank = 14; // TODO по дефолту 14
-// //   can_conf_filter(&filter);
-// // }
-
 static uint8_t co_find_free_bank(co_bank_t *bank, uint16_t id, uint8_t fifo) {
-    uint8_t bank_num = 0xFF;
+    uint16_t shifted_id = (uint16_t)(id << 5);
+
     for (uint8_t i = 0; i < MAX_BANK_COUNT; i++) {
-        if ((bank[i].fifo == fifo && bank[i].used < IDS_PER_BANK) || bank[i].used == 0) {
-            bank[i].fifo = fifo;
-            bank[i].ids[bank[i].used] = id << 5;
-            bank[i].used++;
-            bank_num = i;
-            break;
+        if (bank[i].used > 0 && bank[i].fifo == fifo) {
+            for (uint8_t j = 0; j < bank[i].used; j++) {
+                if (bank[i].ids[j] == shifted_id)
+                    return i;
+            }
         }
     }
-    return bank_num;
+
+    for (uint8_t i = 0; i < MAX_BANK_COUNT; i++) {
+        if (bank[i].used == 0 || (bank[i].fifo == fifo && bank[i].used < IDS_PER_BANK)) {
+            if (bank[i].used == 0)
+                bank[i].fifo = fifo;
+
+            bank[i].ids[bank[i].used] = shifted_id;
+            bank[i].used++;
+            return i;
+        }
+    }
+    return 0xFF;
 }

@@ -1,17 +1,22 @@
 #include "co.h"
+#include "heartbeat.h"
 #include "nmt.h"
 #include "pdo.h"
 #include "port.h"
 #include "sdo.h"
 
-static co_res_t is_callback_register(co_obj_t *canopen, uint32_t id);
+static bool co_is_callback_registered(const co_obj_t *canopen, uint32_t id);
 static void co_init_nodes(co_obj_t *co);
-static void co_init_filters(co_obj_t *canopen);
-static void co_init_fifo(co_obj_t *canopen);
+static void co_init_filters(co_obj_t *co);
+static void co_init_fifo(co_obj_t *co_obj);
 static void co_init_callbacks(co_obj_t *canopen);
-static void co_check_timeout(co_timeout_t *cob, uint32_t time);
+static void co_check_timeout(co_timeout_t *cob, uint32_t current_time);
 
 co_res_t co_init(co_obj_t *co, co_role_t role, uint8_t node_id, uint32_t ide) {
+    if (co == NULL)
+        return CANOPEN_ERROR;
+
+    memset(co, 0, sizeof(*co));
     co->ide = ide;
     co->role = role;
     co->node_id = node_id;
@@ -19,6 +24,9 @@ co_res_t co_init(co_obj_t *co, co_role_t role, uint8_t node_id, uint32_t ide) {
     co->info.bank_count = 0;
     co->info.status.all = 0;
     co->info.callbacks_count = 0;
+    co->nmt_state = (role == CANOPEN_SERVER) ? NMT_STATE_PRE_OPERATIONAL : NMT_STATE_BOOTUP;
+    co->timestamp = port_get_timestamp();
+    co->last_heartbeat_time = co->timestamp;
 
     co_init_fifo(co);
     co_init_nodes(co);
@@ -30,7 +38,14 @@ co_res_t co_init(co_obj_t *co, co_role_t role, uint8_t node_id, uint32_t ide) {
 }
 
 co_res_t co_config_node_id(co_obj_t *co, uint8_t node_id) {
-    // TODO быстрый перебор
+    if (co == NULL || node_id == 0 || node_id > 0x7F)
+        return CANOPEN_ERROR;
+
+    for (uint8_t i = 0; i < co->node_count; i++) {
+        if (co->node[i].id == node_id)
+            return CANOPEN_OK;
+    }
+
     for (uint8_t i = 0; i < NODES_COUNT; i++) {
         if (co->node[i].id == 0xFF) {
             co->node[i].id = node_id;
@@ -38,40 +53,46 @@ co_res_t co_config_node_id(co_obj_t *co, uint8_t node_id) {
             return CANOPEN_OK;
         }
     }
-    return CANOPEN_ERROR; // TODO Добавить статус
+    return CANOPEN_ERROR;
 }
 
 co_res_t co_process_msg_tx(co_obj_t *co) {
     co_msg_t msg = {0};
-    while (!fifo_is_empty(&co->fifo_tx)) {
-        if (port_get_free_mailboxes() == 0) // TODO Другой статус
+    while (fifo_peek(&co->fifo_tx, &msg) == FIFO_OK) {
+        if (port_get_free_mailboxes() == 0)
             return CANOPEN_ERROR;
 
-        if (fifo_pop(&co->fifo_tx, &msg) == FIFO_OK) {
-            port_can_send(msg.id, COB_RTR_DATA, co->ide, msg.dlc, msg.data);
-        }
+        if (!port_can_send(msg.id, COB_RTR_DATA, co->ide, msg.dlc, msg.data))
+            return CANOPEN_ERROR;
+
+        if (fifo_pop(&co->fifo_tx, &msg) != FIFO_OK)
+            return CANOPEN_ERROR;
     }
 
     return CANOPEN_OK;
 }
 
 co_res_t co_process_msg_rx(co_obj_t *co) {
-    while (!fifo_is_empty(&co->fifo_rx)) {
-        co_msg_t msg = {0};
-        if (fifo_pop(&co->fifo_rx, &msg) != FIFO_OK)
-            return CANOPEN_ERROR;
-
+    co_msg_t msg = {0};
+    while (fifo_pop(&co->fifo_rx, &msg) == FIFO_OK) {
         uint32_t current_time = port_get_timestamp();
-        co_node_t *node = co_get_node_obj(co, msg.id);
+        uint8_t node_id = (uint8_t)(msg.id & 0x7F);
+        co_node_t *node = co_get_node_obj(co, node_id);
         uint32_t base_id = msg.id & 0x780;
         switch (base_id) {
         case ID_TSDO:
             co_client_process_sdo(co, &msg);
-            node->sdo.time = current_time;
+            if (node != NULL) {
+                node->sdo.time = current_time;
+                node->sdo.online = true;
+            }
             break;
         case ID_RSDO:
             co_server_process_sdo(co, &msg);
-            node->sdo.time = current_time;
+            if (node != NULL) {
+                node->sdo.time = current_time;
+                node->sdo.online = true;
+            }
             break;
         case ID_RPDO1:
         case ID_TPDO1:
@@ -81,7 +102,10 @@ co_res_t co_process_msg_rx(co_obj_t *co) {
         case ID_TPDO3:
         case ID_RPDO4:
         case ID_TPDO4:
-            node->pdo.time = current_time;
+            if (node != NULL) {
+                node->pdo.time = current_time;
+                node->pdo.online = true;
+            }
             break;
         case ID_NMT:
             co_srv_proc_nmt(co, &msg);
@@ -91,15 +115,18 @@ co_res_t co_process_msg_rx(co_obj_t *co) {
         // case TYPE_EMCY:
         //     break;
         case ID_HEARTBEAT:
-            // co_cli_proc_heartbeat(co, &msg);
-            node->heartbeat.time = current_time;
+            if (co->role == CANOPEN_CLIENT) {
+                co_client_process_heartbeat(co, &msg);
+            } else if (node != NULL) {
+                node->heartbeat.time = current_time;
+                node->heartbeat.online = true;
+            }
             break;
         default:
             break;
         }
 
-        // TODO Нужно вынести в отдельную функцию
-        for (uint8_t i = 0; i < MAX_CALLBACKS; i++) {
+        for (uint8_t i = 0; i < co->info.callbacks_count; i++) {
             if ((co->callbacks[i].id == msg.id) && (co->callbacks[i].callback != NULL)) {
                 co->callbacks[i].callback(&msg);
             }
@@ -110,14 +137,14 @@ co_res_t co_process_msg_rx(co_obj_t *co) {
 }
 
 co_res_t co_process_time(co_obj_t *co) {
-    uint32_t current_time = port_get_timestamp() - co->timestamp;
+    uint32_t current_time = port_get_timestamp();
     for (uint8_t i = 0; i < co->node_count; i++) {
         co_node_t *node = &co->node[i];
 
         if (node->id == 0xFF)
             break;
 
-        /** Проверяем на связь с услом сети по pdo/sdo/nmt */
+        /** Проверяем на связь с узлом сети по pdo/sdo/nmt */
         co_check_timeout(&node->pdo, current_time);
         co_check_timeout(&node->sdo, current_time);
         co_check_timeout(&node->heartbeat, current_time);
@@ -126,13 +153,19 @@ co_res_t co_process_time(co_obj_t *co) {
     return CANOPEN_OK;
 }
 
-static void co_check_timeout(co_timeout_t *cob, uint32_t time) {
-    uint32_t elapsed = (time >= cob->time) ? time - cob->time : (UINT32_MAX - cob->time) + time + 1;
-    cob->online = (elapsed > cob->timeout) ? true : false;
+static void co_check_timeout(co_timeout_t *cob, uint32_t current_time) {
+    if (cob->online && ((uint32_t)(current_time - cob->time) > cob->timeout))
+        cob->online = false;
 }
 
 co_res_t co_config_callback(co_obj_t *co, uint32_t id, co_hdl_t callback) {
-    if (is_callback_register(co, id))
+    if (co == NULL || callback == NULL)
+        return CANOPEN_ERROR;
+
+    if (co->info.callbacks_count >= MAX_CALLBACKS)
+        return CANOPEN_ERROR;
+
+    if (co_is_callback_registered(co, id))
         return CANOPEN_ERROR;
 
     co->callbacks[co->info.callbacks_count].id = id;
@@ -142,9 +175,13 @@ co_res_t co_config_callback(co_obj_t *co, uint32_t id, co_hdl_t callback) {
 }
 
 co_res_t co_handle_messages(co_obj_t *co, uint32_t fifo) {
-    co_msg_t msg;
-    port_can_receive_message(&msg.id, msg.data, &msg.dlc, fifo);
-    fifo_push(&co->fifo_rx, &msg);
+    co_msg_t msg = {0};
+    if (!port_can_receive_message(&msg.id, msg.data, &msg.dlc, fifo))
+        return CANOPEN_ERROR;
+
+    if (fifo_push(&co->fifo_rx, &msg) != FIFO_OK)
+        return CANOPEN_ERROR;
+
     return CANOPEN_OK;
 }
 
@@ -156,12 +193,12 @@ co_node_t *co_get_node_obj(co_obj_t *co, uint8_t node_id) {
     return NULL;
 }
 
-static co_res_t is_callback_register(co_obj_t *canopen, uint32_t id) {
+static bool co_is_callback_registered(const co_obj_t *canopen, uint32_t id) {
     for (uint8_t i = 0; i < canopen->info.callbacks_count; i++) {
-        if (canopen->callbacks[i].id == id && canopen->callbacks[i].callback == NULL)
-            return CANOPEN_ERROR;
+        if (canopen->callbacks[i].id == id)
+            return true;
     }
-    return CANOPEN_OK;
+    return false;
 }
 
 static void co_init_callbacks(co_obj_t *canopen) {
@@ -172,17 +209,17 @@ static void co_init_callbacks(co_obj_t *canopen) {
 }
 
 static void co_init_nodes(co_obj_t *co) {
-    for (uint8_t i = 0; i < co->node_count; i++) {
+    for (uint8_t i = 0; i < NODES_COUNT; i++) {
+        memset(&co->node[i], 0, sizeof(co_node_t));
         co->node[i].id = 0xFF;
-        memset(&co->node[i].pdo, 0, sizeof(co_timeout_t));
-        memset(&co->node[i].sdo, 0, sizeof(co_timeout_t));
-        memset(&co->node[i].heartbeat, 0, sizeof(co_timeout_t));
     }
 }
 
 static void co_init_filters(co_obj_t *co) {
-    for (uint8_t i = 0; i < MAX_BANK_COUNT; i++)
+    for (uint8_t i = 0; i < MAX_BANK_COUNT; i++) {
+        memset(&co->banks[i], 0, sizeof(co_bank_t));
         co->banks[i].fifo = 0xFF;
+    }
 }
 
 static void co_init_fifo(co_obj_t *canopen) {

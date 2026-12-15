@@ -20,14 +20,14 @@ class NMTCommand(enum.Enum):
     RESET_COMM = 0x82
 
 class CanopenClient:
-    def __init__(self, server_id=2, bustype='slcan', channel='COM7', bitrate='500000'):
+    def __init__(self, server_id=2, interface='slcan', channel='COM5', bitrate='500000'):
         self.server_id = server_id
-        self.bustype = bustype
+        self.interface = interface
         self.channel = channel
         self.bitrate = bitrate
         self.network = None
         self.server_node = None
-        self.is_connected = None
+        self.is_connected = False
 
         self.standard_objects = {
             0x1000: "Device Type",
@@ -45,10 +45,10 @@ class CanopenClient:
             # Connect to CAN bus
             self.network = canopen.Network()
             self.network.connect(
-                bustype=self.bustype, 
-                channel=self.channel, 
+                interface=self.interface,
+                channel=self.channel,
                 bitrate=self.bitrate)
-            # Add server node 
+            # Add server node
             self.server_node = self.network.add_node(self.server_id, None)
             self.is_connected = True
             print(f"Connected to CAN bus. Server node ID: {self.server_id}")
@@ -57,14 +57,21 @@ class CanopenClient:
             return self.is_connected
         except Exception as e:
             print(f"Connection failed: {e}")
+            if self.network is not None:
+                try:
+                    self.network.disconnect()
+                except Exception:
+                    pass
+                self.network = None
             self.is_connected = False
             return self.is_connected
 
     def stop(self):
         if self.network:
             self.network.disconnect()
-            self.is_connected = False
-            print("Disconnected form CAN bus")
+            self.network = None
+            print("Disconnected from CAN bus")
+        self.is_connected = False
 
     def test_nmt(self):
         print("Testing NMT")
@@ -96,32 +103,43 @@ class CanopenClient:
             return self.is_connected
 
     def test_tpdo(self):
+        if not self.is_connected or self.network is None or self.network.bus is None:
+            print("Not connected!")
+            return False
+
         print("Testing TPDO")
         tpdo1_id = 0x180 + self.server_id
         print(f"\nSubscribing to TPDO1 (COB-ID: 0x{tpdo1_id:03X})")
         pdo_received = False
+
+        def on_tpdo(can_id, data, timestamp):
+            nonlocal pdo_received
+            print(f"PDO received! ID=0x{can_id:03X} Data: {data.hex()}")
+            pdo_received = True
+
+            if len(data) >= 6:
+                value1 = struct.unpack('<I', data[0:4])[0]
+                value2 = struct.unpack('<H', data[4:6])[0]
+                print(f"Parsed: Value1=0x{value1:04X}, Value2= 0x{value2:04X}")
+
+        self.network.subscribe(tpdo1_id, on_tpdo)
         start_time = time.time()
+        try:
+            while time.time() - start_time < 5:
+                time.sleep(0.05)
+        finally:
+            self.network.unsubscribe(tpdo1_id, on_tpdo)
 
-        while time.time() - start_time < 5:
-            try:
-                msg = self.network.bus.recv(timeout=0.1)
-                if msg and msg.arbitration_id == tpdo1_id:
-                    print(f"PDO received! Data: {msg.data.hex()}")
-                    pdo_received = True
-
-                    if len(msg.data) >= 6:
-                        value1 = struct.unpack('<I', msg.data[0:4])[0]
-                        value2 = struct.unpack('<H', msg.data[4:6])[0]
-                        print(f"Parsed: Value1=0x{value1:04X}, Value2= 0x{value2:04X}")
-            except Exception as e:
-                print(f"Error: {e}")
-        
         if not pdo_received:
             print("No PDO received within timeout")
 
         return pdo_received
     
     def test_rpdo(self):
+        if not self.is_connected or self.network is None or self.network.bus is None:
+            print("Not connected!")
+            return False
+
         print("Testing RPDO")
         rpdo1_id = 0x200 + self.server_id
         print(f"\nSending test RPDO to COB-ID 0x{rpdo1_id:03X}...")
@@ -156,10 +174,15 @@ class CanopenClient:
 
 
 if __name__ == "__main__":
-    client = CanopenClient(channel="COM7")
-    client.start()
-    while True:
-        client.test_sdo()
-        # client.test_tpdo()
-        time.sleep(0.001)
-    client.stop()
+    client = CanopenClient(channel="COM5")
+    if not client.start():
+        raise SystemExit(1)
+    try:
+        while True:
+            # client.test_sdo()
+            client.test_tpdo()
+            time.sleep(0.001)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        client.stop()

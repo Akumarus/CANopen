@@ -97,7 +97,7 @@ co_res_t co_init(co_obj_t *co, co_role_t role, uint8_t node_id, uint32_t ide);
 co_res_t co_config_node_id(co_obj_t *co, uint8_t node_id);
 co_res_t co_process_msg_tx(co_obj_t *co);
 co_res_t co_process_msg_rx(co_obj_t *co);
-co_res_t co_process_timeout(co_obj_t *co);
+co_res_t co_process_time(co_obj_t *co);
 
 co_res_t co_config_callback(co_obj_t *co, uint32_t id, co_hdl_t callback);
 co_res_t co_handle_messages(co_obj_t *co, uint32_t fifo);

@@ -5,7 +5,8 @@
 
 typedef struct
 {
-    uint32_t error_register;
+    uint32_t device_type;
+    uint8_t error_register;
     uint8_t node_id;
     uint32_t heartbeat_time;
     char device_name[32];
@@ -23,7 +24,7 @@ typedef struct
     uint32_t error_history[4];
 } device_data_t;
 
-#define OBJECT_DICTIONARY_SIZE 4
+#define OBJECT_DICTIONARY_SIZE 5
 
 extern device_data_t device_data;
 extern co_od_t object_dictionary[OBJECT_DICTIONARY_SIZE];
