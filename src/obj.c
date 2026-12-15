@@ -1,4 +1,5 @@
 #include "obj.h"
+#include "macros.h"
 #include "params.h"
 
 static co_od_t *co_od_item_find(uint16_t index, uint8_t sub_index);
@@ -6,16 +7,15 @@ static bool co_od_item_validate(const co_od_t *obj, const void *data);
 static uint32_t co_od_item_size(const co_od_t *obj);
 
 uint32_t co_od_read(uint16_t index, uint8_t sub_index, void *data, uint32_t size) {
-    assert(data != NULL);
-    assert(size != 0);
+    RETURN_IF_NULL(data, 0);
+    RETURN_IF_TRUE(size == 0, 0);
 
     co_od_t *obj = co_od_item_find(index, sub_index);
-    if (obj == NULL || obj->access == OD_WO)
-        return 0;
+    RETURN_IF_NULL(obj, 0);
+    RETURN_IF_TRUE(obj->access == OD_WO, 0);
 
     uint32_t obj_size = co_od_item_size(obj);
-    if (obj_size == 0)
-        return 0;
+    RETURN_IF_TRUE(obj_size == 0, 0);
 
     uint32_t copy_size = (size < obj_size) ? size : obj_size;
     memcpy(data, obj->pdata, copy_size);
@@ -26,21 +26,19 @@ uint32_t co_od_read(uint16_t index, uint8_t sub_index, void *data, uint32_t size
 }
 
 uint32_t co_od_write(uint16_t index, uint8_t sub_index, void *data, uint32_t size) {
-    assert(data != NULL);
-    assert(size != 0);
+    RETURN_IF_NULL(data, 0);
+    RETURN_IF_TRUE(size == 0, 0);
 
     co_od_t *obj = co_od_item_find(index, sub_index);
-    if (obj == NULL || obj->access == OD_RO)
-        return 0;
+    RETURN_IF_NULL(obj, 0);
+    RETURN_IF_TRUE(obj->access == OD_RO, 0);
 
     uint32_t obj_size = co_od_item_size(obj);
-    if (obj_size == 0 || size > obj_size)
-        return 0;
-    if (obj->type != OD_TYPE_STRING && size != obj_size)
-        return 0;
-
-    if (co_od_item_validate(obj, data) == true)
-        return 0;
+    RETURN_IF_TRUE(obj_size == 0, 0);
+    RETURN_IF_TRUE(size > obj_size, 0);
+    if (obj->type != OD_TYPE_STRING)
+        RETURN_IF_FALSE(size == obj_size, 0);
+    RETURN_IF_TRUE(co_od_item_validate(obj, data) == true, 0);
 
     memcpy(obj->pdata, data, size);
     if (obj->type == OD_TYPE_STRING && size < obj_size)
@@ -51,8 +49,7 @@ uint32_t co_od_write(uint16_t index, uint8_t sub_index, void *data, uint32_t siz
 
 uint32_t co_od_size(uint16_t index, uint8_t sub_index) {
     co_od_t *obj = co_od_item_find(index, sub_index);
-    if (obj == NULL)
-        return 0;
+    RETURN_IF_NULL(obj, 0);
 
     return co_od_item_size(obj);
 }
@@ -63,8 +60,8 @@ uint16_t co_od_count(void) { return OBJECT_DICTIONARY_SIZE; }
 static co_od_t *co_od_item_find(uint16_t idx, uint8_t sidx) {
     // TODO Нужно сделать быстрый перебор
     for (uint16_t i = 0; i < OBJECT_DICTIONARY_SIZE; i++) {
-        if (object_dictionary[i].idx == idx && object_dictionary[i].sidx == sidx) {
-            return &object_dictionary[i];
+        if (object_dictionary[i].idx == idx) {
+            RETURN_IF_TRUE(object_dictionary[i].sidx == sidx, &object_dictionary[i]);
         }
     }
     return NULL;
@@ -72,11 +69,10 @@ static co_od_t *co_od_item_find(uint16_t idx, uint8_t sidx) {
 
 /* Проверка на выход за пределы максимального и минимального значения */
 static bool co_od_item_validate(const co_od_t *obj, const void *data) {
-    if (obj == NULL || data == NULL)
-        return true;
-
-    if (obj->type == OD_TYPE_STRING || obj->type == OD_TYPE_BOOL)
-        return false;
+    RETURN_IF_NULL(obj, true);
+    RETURN_IF_NULL(data, true);
+    RETURN_IF_TRUE(obj->type == OD_TYPE_STRING, false);
+    RETURN_IF_TRUE(obj->type == OD_TYPE_BOOL, false);
 
     switch (obj->type) {
     case OD_TYPE_INT8: {
@@ -122,6 +118,8 @@ static bool co_od_item_validate(const co_od_t *obj, const void *data) {
 }
 
 static uint32_t co_od_item_size(const co_od_t *obj) {
+    RETURN_IF_NULL(obj, 0);
+
     uint32_t size = 0;
     switch (obj->type) {
     case OD_TYPE_INT8:

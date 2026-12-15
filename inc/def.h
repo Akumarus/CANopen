@@ -1,6 +1,7 @@
 #ifndef DEF_H
 #define DEF_H
 
+#include "macros.h"
 #include <assert.h>
 #include <stdbool.h>
 #include <stddef.h>

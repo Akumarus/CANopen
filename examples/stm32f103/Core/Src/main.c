@@ -144,7 +144,7 @@ void tpdo_callback(co_msg_t *msg) { (void)msg; }
 
 void rsdo_callback(co_msg_t *msg) { (void)msg; }
 
-void send_pdo(void){
+void send_pdo(void) {
     uint8_t data[] = {0x00, 0x00, 0x11, 0x11, 0x00, 0x00, 0x01, 0x23};
     co_transmite_pdo(&canopen_server, TPDO1(NODE), data, sizeof(data));
 }
@@ -185,15 +185,15 @@ int main(void) {
     /* USER CODE BEGIN 2 */
 
     /** CANopen Server example------------------------------------ */
-    co_init(&canopen_server, CANOPEN_SERVER, NODE, COB_ID_STD);
-    co_config_node_id(&canopen_server, NODE);
-    co_config_heartbeat(&canopen_server, device_data.heartbeat_time);
-    
-    co_subscribe_pdo(&canopen_server, RPDO1(NODE), rpdo_callback);
-    co_subscribe_pdo(&canopen_server, TPDO1(NODE), tpdo_callback);
-    co_subscribe_sdo(&canopen_server, RSDO1(NODE), rsdo_callback);
-    
-    HAL_TIM_Base_Start_IT(&htim1);
+    ERROR_IF_FALSE(co_init(&canopen_server, CANOPEN_SERVER, NODE, COB_ID_STD) == CANOPEN_OK);
+    ERROR_IF_FALSE(co_config_node_id(&canopen_server, NODE) == CANOPEN_OK);
+    ERROR_IF_FALSE(co_config_heartbeat(&canopen_server, device_data.heartbeat_time) == CANOPEN_OK);
+
+    ERROR_IF_FALSE(co_subscribe_pdo(&canopen_server, RPDO1(NODE), rpdo_callback) == CANOPEN_OK);
+    ERROR_IF_FALSE(co_subscribe_pdo(&canopen_server, TPDO1(NODE), tpdo_callback) == CANOPEN_OK);
+    ERROR_IF_FALSE(co_subscribe_sdo(&canopen_server, RSDO1(NODE), rsdo_callback) == CANOPEN_OK);
+
+    ERROR_IF_FALSE(HAL_TIM_Base_Start_IT(&htim1) == HAL_OK);
     /* USER CODE END 2 */
 
     /* Infinite loop */
@@ -202,8 +202,6 @@ int main(void) {
         co_process_msg_rx(&canopen_server);
         co_process_msg_tx(&canopen_server);
         co_process_time(&canopen_server);
-        if (canopen_server.heartbeat_interval_ms != device_data.heartbeat_time)
-            co_config_heartbeat(&canopen_server, device_data.heartbeat_time);
         co_server_process_heartbeat(&canopen_server, HAL_GetTick());
         HAL_Delay(1);
         /* USER CODE END WHILE */
@@ -259,10 +257,19 @@ void SystemClock_Config(void) {
  */
 void Error_Handler(void) {
     /* USER CODE BEGIN Error_Handler_Debug */
-    /* User can add his own implementation to report the HAL error return state
-     */
+    LED_GPIO_CLK_ENABLE();
+    GPIO_InitTypeDef GPIO_InitStruct = {0};
+    GPIO_InitStruct.Pin = LED_PIN;
+    GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
+    GPIO_InitStruct.Pull = GPIO_NOPULL;
+    GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
+    HAL_GPIO_Init(LED_GPIO_PORT, &GPIO_InitStruct);
+
     __disable_irq();
     while (1) {
+        HAL_GPIO_TogglePin(LED_GPIO_PORT, LED_PIN);
+        for (volatile uint32_t i = 0; i < ERROR_BLINK_DELAY_LOOPS; i++) {
+        }
     }
     /* USER CODE END Error_Handler_Debug */
 }

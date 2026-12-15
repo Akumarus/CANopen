@@ -10,12 +10,14 @@ typedef enum {
     FIFO_EMPTY,
 } fifo_state_t;
 
-typedef struct {
+typedef struct
+{
     co_msg_t *message;
     uint16_t size;
 } fifo_config_t;
 
-typedef struct {
+typedef struct
+{
     uint16_t size;
     uint16_t head;
     uint16_t tail;

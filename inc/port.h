@@ -5,7 +5,8 @@
 #include <stdint.h>
 
 #pragma pack(push, 1)
-typedef struct {
+typedef struct
+{
     uint8_t bank;
     uint8_t mode;
     uint8_t scale;

@@ -2,10 +2,10 @@
 #include "port.h"
 #include <string.h>
 
-fifo_state_t fifo_init(fifo_t *fifo, fifo_config_t config)
-{
-    if (fifo == NULL || config.message == NULL || config.size == 0)
-        return FIFO_ERROR;
+fifo_state_t fifo_init(fifo_t *fifo, fifo_config_t config) {
+    RETURN_IF_NULL(fifo, FIFO_ERROR);
+    RETURN_IF_NULL(config.message, FIFO_ERROR);
+    RETURN_IF_TRUE(config.size == 0, FIFO_ERROR);
 
     memset(fifo, 0, sizeof(fifo_t));
 
@@ -14,10 +14,9 @@ fifo_state_t fifo_init(fifo_t *fifo, fifo_config_t config)
     return FIFO_OK;
 }
 
-fifo_state_t fifo_push(fifo_t *fifo, co_msg_t *msg)
-{
-    if (fifo == NULL || msg == NULL)
-        return FIFO_ERROR;
+fifo_state_t fifo_push(fifo_t *fifo, co_msg_t *msg) {
+    RETURN_IF_NULL(fifo, FIFO_ERROR);
+    RETURN_IF_NULL(msg, FIFO_ERROR);
 
     uint32_t state = port_enter_critical();
     if (fifo->count >= fifo->size) {
@@ -34,10 +33,9 @@ fifo_state_t fifo_push(fifo_t *fifo, co_msg_t *msg)
     return FIFO_OK;
 }
 
-fifo_state_t fifo_pop(fifo_t *fifo, co_msg_t *msg)
-{
-    if (fifo == NULL || msg == NULL)
-        return FIFO_ERROR;
+fifo_state_t fifo_pop(fifo_t *fifo, co_msg_t *msg) {
+    RETURN_IF_NULL(fifo, FIFO_ERROR);
+    RETURN_IF_NULL(msg, FIFO_ERROR);
 
     uint32_t state = port_enter_critical();
     if (fifo->count == 0) {
@@ -53,10 +51,9 @@ fifo_state_t fifo_pop(fifo_t *fifo, co_msg_t *msg)
     return FIFO_OK;
 }
 
-fifo_state_t fifo_peek(fifo_t *fifo, co_msg_t *msg)
-{
-    if (fifo == NULL || msg == NULL)
-        return FIFO_ERROR;
+fifo_state_t fifo_peek(fifo_t *fifo, co_msg_t *msg) {
+    RETURN_IF_NULL(fifo, FIFO_ERROR);
+    RETURN_IF_NULL(msg, FIFO_ERROR);
 
     uint32_t state = port_enter_critical();
     if (fifo->count == 0) {
@@ -70,10 +67,8 @@ fifo_state_t fifo_peek(fifo_t *fifo, co_msg_t *msg)
     return FIFO_OK;
 }
 
-uint16_t fifo_is_empty(fifo_t *fifo)
-{
-    if (fifo == NULL)
-        return 1;
+uint16_t fifo_is_empty(fifo_t *fifo) {
+    RETURN_IF_NULL(fifo, 1);
 
     uint32_t state = port_enter_critical();
     uint16_t empty = (fifo->count == 0);
@@ -81,10 +76,8 @@ uint16_t fifo_is_empty(fifo_t *fifo)
     return empty;
 }
 
-uint16_t fifo_get_lost(fifo_t *fifo)
-{
-    if (fifo == NULL)
-        return 0;
+uint16_t fifo_get_lost(fifo_t *fifo) {
+    RETURN_IF_NULL(fifo, 0);
 
     uint32_t state = port_enter_critical();
     uint16_t lost = fifo->lost_msg_count;
@@ -92,10 +85,8 @@ uint16_t fifo_get_lost(fifo_t *fifo)
     return lost;
 }
 
-uint16_t fifo_is_full(fifo_t *fifo)
-{
-    if (fifo == NULL)
-        return 0;
+uint16_t fifo_is_full(fifo_t *fifo) {
+    RETURN_IF_NULL(fifo, 0);
 
     uint32_t state = port_enter_critical();
     uint16_t full = (fifo->count >= fifo->size);

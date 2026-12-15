@@ -1,5 +1,6 @@
 #include "port.h"
 #include "can.h"
+#include "macros.h"
 
 uint32_t mailbox = 0;
 uint32_t it_mask = CAN_IT_RX_FIFO0_MSG_PENDING | CAN_IT_RX_FIFO1_MSG_PENDING;
@@ -17,8 +18,7 @@ void port_can_init(void) {
 }
 
 bool port_can_init_filter(co_filter_t *filter) {
-    if (filter == NULL)
-        return false;
+    RETURN_IF_NULL(filter, false);
 
     CAN_FilterTypeDef can_filter = {0};
     can_filter.FilterBank = filter->bank;
@@ -35,8 +35,8 @@ bool port_can_init_filter(co_filter_t *filter) {
 }
 
 bool port_can_send(uint32_t id, uint32_t rtr, uint32_t ide, uint32_t dlc, uint8_t *data) {
-    if (data == NULL || dlc > 8U)
-        return false;
+    RETURN_IF_NULL(data, false);
+    RETURN_IF_TRUE(dlc > 8U, false);
 
     CAN_TxHeaderTypeDef txHeader = {0};
     txHeader.StdId = id;
@@ -52,12 +52,13 @@ uint32_t port_get_free_mailboxes(void) { return HAL_CAN_GetTxMailboxesFreeLevel(
 uint32_t port_get_timestamp(void) { return HAL_GetTick(); }
 
 bool port_can_receive_message(uint32_t *id, uint8_t *data, uint8_t *dlc, uint32_t fifo) {
-    if (id == NULL || data == NULL || dlc == NULL)
-        return false;
+    RETURN_IF_NULL(id, false);
+    RETURN_IF_NULL(data, false);
+    RETURN_IF_NULL(dlc, false);
+    RETURN_IF_TRUE(fifo > 1U, false);
 
     CAN_RxHeaderTypeDef rx_header;
-    if (HAL_CAN_GetRxMessage(&hcan, fifo, &rx_header, data) != HAL_OK)
-        return false;
+    RETURN_IF_FALSE(HAL_CAN_GetRxMessage(&hcan, fifo, &rx_header, data) == HAL_OK, false);
 
     *id = rx_header.StdId;
     *dlc = rx_header.DLC;

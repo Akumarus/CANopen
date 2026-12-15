@@ -13,8 +13,7 @@ static void co_init_callbacks(co_obj_t *canopen);
 static void co_check_timeout(co_timeout_t *cob, uint32_t current_time);
 
 co_res_t co_init(co_obj_t *co, co_role_t role, uint8_t node_id, uint32_t ide) {
-    if (co == NULL)
-        return CANOPEN_ERROR;
+    RETURN_IF_NULL(co, CANOPEN_ERROR);
 
     memset(co, 0, sizeof(*co));
     co->ide = ide;
@@ -38,12 +37,12 @@ co_res_t co_init(co_obj_t *co, co_role_t role, uint8_t node_id, uint32_t ide) {
 }
 
 co_res_t co_config_node_id(co_obj_t *co, uint8_t node_id) {
-    if (co == NULL || node_id == 0 || node_id > 0x7F)
-        return CANOPEN_ERROR;
+    RETURN_IF_NULL(co, CANOPEN_ERROR);
+    RETURN_IF_TRUE(node_id == 0, CANOPEN_ERROR);
+    RETURN_IF_TRUE(node_id > 0x7F, CANOPEN_ERROR);
 
     for (uint8_t i = 0; i < co->node_count; i++) {
-        if (co->node[i].id == node_id)
-            return CANOPEN_OK;
+        RETURN_IF_TRUE(co->node[i].id == node_id, CANOPEN_OK);
     }
 
     for (uint8_t i = 0; i < NODES_COUNT; i++) {
@@ -57,22 +56,22 @@ co_res_t co_config_node_id(co_obj_t *co, uint8_t node_id) {
 }
 
 co_res_t co_process_msg_tx(co_obj_t *co) {
+    RETURN_IF_NULL(co, CANOPEN_ERROR);
+
     co_msg_t msg = {0};
     while (fifo_peek(&co->fifo_tx, &msg) == FIFO_OK) {
-        if (port_get_free_mailboxes() == 0)
-            return CANOPEN_ERROR;
-
-        if (!port_can_send(msg.id, COB_RTR_DATA, co->ide, msg.dlc, msg.data))
-            return CANOPEN_ERROR;
-
-        if (fifo_pop(&co->fifo_tx, &msg) != FIFO_OK)
-            return CANOPEN_ERROR;
+        RETURN_IF_FALSE(port_get_free_mailboxes() != 0, CANOPEN_ERROR);
+        RETURN_IF_FALSE(port_can_send(msg.id, COB_RTR_DATA, co->ide, msg.dlc, msg.data),
+                        CANOPEN_ERROR);
+        RETURN_IF_FALSE(fifo_pop(&co->fifo_tx, &msg) == FIFO_OK, CANOPEN_ERROR);
     }
 
     return CANOPEN_OK;
 }
 
 co_res_t co_process_msg_rx(co_obj_t *co) {
+    RETURN_IF_NULL(co, CANOPEN_ERROR);
+
     co_msg_t msg = {0};
     while (fifo_pop(&co->fifo_rx, &msg) == FIFO_OK) {
         uint32_t current_time = port_get_timestamp();
@@ -137,6 +136,8 @@ co_res_t co_process_msg_rx(co_obj_t *co) {
 }
 
 co_res_t co_process_time(co_obj_t *co) {
+    RETURN_IF_NULL(co, CANOPEN_ERROR);
+
     uint32_t current_time = port_get_timestamp();
     for (uint8_t i = 0; i < co->node_count; i++) {
         co_node_t *node = &co->node[i];
@@ -159,14 +160,10 @@ static void co_check_timeout(co_timeout_t *cob, uint32_t current_time) {
 }
 
 co_res_t co_config_callback(co_obj_t *co, uint32_t id, co_hdl_t callback) {
-    if (co == NULL || callback == NULL)
-        return CANOPEN_ERROR;
-
-    if (co->info.callbacks_count >= MAX_CALLBACKS)
-        return CANOPEN_ERROR;
-
-    if (co_is_callback_registered(co, id))
-        return CANOPEN_ERROR;
+    RETURN_IF_NULL(co, CANOPEN_ERROR);
+    RETURN_IF_NULL(callback, CANOPEN_ERROR);
+    RETURN_IF_FALSE(co->info.callbacks_count < MAX_CALLBACKS, CANOPEN_ERROR);
+    RETURN_IF_TRUE(co_is_callback_registered(co, id), CANOPEN_ERROR);
 
     co->callbacks[co->info.callbacks_count].id = id;
     co->callbacks[co->info.callbacks_count].callback = callback;
@@ -175,28 +172,29 @@ co_res_t co_config_callback(co_obj_t *co, uint32_t id, co_hdl_t callback) {
 }
 
 co_res_t co_handle_messages(co_obj_t *co, uint32_t fifo) {
-    co_msg_t msg = {0};
-    if (!port_can_receive_message(&msg.id, msg.data, &msg.dlc, fifo))
-        return CANOPEN_ERROR;
+    RETURN_IF_NULL(co, CANOPEN_ERROR);
+    RETURN_IF_TRUE(fifo > COB_RX_FIFO1, CANOPEN_ERROR);
 
-    if (fifo_push(&co->fifo_rx, &msg) != FIFO_OK)
-        return CANOPEN_ERROR;
+    co_msg_t msg = {0};
+    RETURN_IF_FALSE(port_can_receive_message(&msg.id, msg.data, &msg.dlc, fifo), CANOPEN_ERROR);
+    RETURN_IF_FALSE(fifo_push(&co->fifo_rx, &msg) == FIFO_OK, CANOPEN_ERROR);
 
     return CANOPEN_OK;
 }
 
 co_node_t *co_get_node_obj(co_obj_t *co, uint8_t node_id) {
+    RETURN_IF_NULL(co, NULL);
+    RETURN_IF_TRUE(node_id > 0x7F, NULL);
+
     for (uint8_t i = 0; i < NODES_COUNT; i++) {
-        if (co->node[i].id == node_id)
-            return &co->node[i];
+        RETURN_IF_TRUE(co->node[i].id == node_id, &co->node[i]);
     }
     return NULL;
 }
 
 static bool co_is_callback_registered(const co_obj_t *canopen, uint32_t id) {
     for (uint8_t i = 0; i < canopen->info.callbacks_count; i++) {
-        if (canopen->callbacks[i].id == id)
-            return true;
+        RETURN_IF_TRUE(canopen->callbacks[i].id == id, true);
     }
     return false;
 }
